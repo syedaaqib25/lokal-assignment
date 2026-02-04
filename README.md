@@ -1,7 +1,7 @@
 # OTPApp — Passwordless Email Authentication (Android)
 
-A passwordless authentication Android application built using **Kotlin** and **Jetpack Compose**, implementing an **Email + OTP login flow** followed by a **live session tracking screen**.  
-All logic is implemented locally with no backend, as required.
+This project is an Android application that implements a **passwordless authentication flow using Email + OTP**, followed by a **session tracking screen**.  
+The app is built entirely using **Kotlin** and **Jetpack Compose**, and all logic is implemented **locally without any backend**, as required by the assignment.
 
 ---
 
@@ -11,105 +11,170 @@ All logic is implemented locally with no backend, as required.
 - **UI:** Jetpack Compose (Material 3)  
 - **Architecture:** MVVM (ViewModel + UI State)  
 - **Concurrency:** Kotlin Coroutines  
-- **Logging SDK:** Timber  
+- **External SDK:** Timber (logging)  
 - **IDE:** Android Studio  
 
 ---
 
 ## Problem Overview
 
-The app implements a secure, passwordless login flow using **Email + OTP**, followed by a session screen that tracks login duration in real time.
+The goal of this assignment was to build a secure, passwordless authentication flow where:
 
-No backend or network calls are used.
+- A user logs in using **email + OTP**
+- OTPs follow strict rules (expiry, attempts, resend behavior)
+- After login, a **session screen** tracks how long the user has been logged in
+- The app demonstrates good state management, Compose usage, and clean architecture
+
+No backend services or network calls are used.
 
 ---
 
-## Authentication Flow
+## Authentication Flow Explanation
 
 ### 1. Email Login
-- User enters an email address
-- Basic validation is applied
-- User taps **Send OTP**
 
-### 2. OTP Generation
-- A **6-digit numeric OTP** is generated locally
-- OTP rules:
-  - Expiry time: **60 seconds**
-  - Maximum attempts: **3**
-  - Resending OTP:
-    - Invalidates previous OTP
-    - Resets attempt count
-- OTPs are stored **per email**
+- The user enters an email address
+- Basic validation is performed before proceeding
+- If the email is valid, the user taps **Send OTP**
+
+Invalid email input is handled immediately in the UI and does not trigger OTP generation.
+
+---
+
+### 2. OTP Generation & Rules
+
+A **6-digit numeric OTP** is generated locally.
+
+**OTP rules implemented:**
+- OTP length is always **6 digits**
+- OTP expires after **60 seconds**
+- Maximum allowed attempts: **3**
+- Resending OTP:
+  - Invalidates the previous OTP
+  - Resets the attempt count
+  - Starts a fresh 60-second timer
+
+#### OTP Storage (Per Email)
+
+OTP data is stored **per email**, using a map:
+
+```kotlin
+MutableMap<String, OtpData>
+```
+
+Each email maps to:
+- OTP code
+- Expiry timestamp
+- Attempt count
+
+This ensures:
+- Multiple emails are handled independently
+- OTPs do not interfere with each other
+- Old OTPs are safely overwritten on resend
+
+---
 
 ### 3. OTP Verification
-- User enters OTP
-- Possible outcomes:
-  - Success → authenticated
-  - Invalid OTP
-  - OTP expired
-  - Max attempts exceeded
 
-All cases are handled explicitly via UI state.
+When the user submits an OTP, validation happens in a **defensive order**:
+
+1. Check if OTP exists  
+2. Check if OTP is expired  
+3. Check if max attempts are exceeded  
+4. Check if OTP matches  
+
+Possible outcomes:
+- Successful authentication
+- Incorrect OTP
+- OTP expired
+- Maximum attempts exceeded
+
+All outcomes are explicitly handled and reflected in UI state.
 
 ---
 
 ## Session Screen
 
-After successful login:
-- Displays:
-  - Logged-in email
-  - **Session start time**
-  - **Live session duration (mm:ss)**
-- Session timer:
-  - Updates every second
-  - Survives recompositions
-  - Stops correctly on logout
+After successful authentication, the session screen displays:
+
+- Logged-in email  
+- **Session start time**  
+- **Live session duration (mm:ss)**  
+- Logout button  
+
+### Session Timer Behavior
+
+- Updates every second using coroutines
+- Survives recompositions
+- Stops correctly on logout
+- Does not reset on UI redraws
+
+The session start time is stored in the ViewModel, not the UI.
 
 ---
 
 ## Architecture & State Management
 
-- Uses **ViewModel** to manage all business logic
-- UI is driven by a **sealed UI state**
-- One-way data flow from ViewModel → UI
-- No UI logic inside ViewModel
+The app follows **MVVM architecture** with strict separation of concerns.
+
+### ViewModel Responsibilities
+- OTP generation
+- OTP validation
+- Session start & logout
+- Exposing UI state
+
+### UI Responsibilities
+- Rendering UI based on state
+- Sending user actions to ViewModel
+- No business logic
+
+### One-Way Data Flow
+
+UI → ViewModel → UI State → UI
 
 ### UI State (Sealed Class)
+
+The UI is driven by a sealed state class:
 - `Idle`
 - `Loading`
 - `OtpSent`
 - `Authenticated`
 - `FatalError`
 
----
-
-## Data Structures Used
-
-### OTP Storage
-```kotlin
-MutableMap<String, OtpData>
-```
-
-- **Key:** Email address  
-- **Value:** OTP data (code, expiry timestamp, attempt count)
-
-### Why Map?
-- Required to store OTP **per email**
-- Enables quick lookup and invalidation
-- Simple and efficient for local-only logic
+This ensures predictable behavior and easier reasoning about app flow.
 
 ---
 
-## Time-Based Logic
+## Kotlin & Data Structure Choices
 
-- OTP expiry handled using `System.currentTimeMillis()`
-- OTP resend countdown implemented using `LaunchedEffect` + `delay`
-- Session duration calculated from stored session start time
+### Why `Map<String, OtpData>`?
 
-All timing logic is:
-- Non-blocking
-- Coroutine-based
-- Recomposition-safe
+- The assignment explicitly requires OTP storage **per email**
+- A map allows constant-time lookup and replacement
+- Simple, efficient, and ideal for local-only logic
+- Avoids global mutable state outside controlled scope
+
+### Time-Based Logic
+
+- OTP expiry uses `System.currentTimeMillis()`
+- Countdown timers use coroutines with `delay`
+- No blocking calls on the main thread
+- All time logic is lifecycle-aware and recomposition-safe
+
+---
+
+## Jetpack Compose Concepts Used
+
+The project demonstrates understanding of core Compose concepts:
+
+- `@Composable` functions for UI
+- `remember` and `rememberSaveable` for state retention
+- `LaunchedEffect` for side effects and timers
+- State hoisting via ViewModel
+- Proper recomposition handling
+- Material 3 theming
+
+Screen rotation does **not** break OTP or session state.
 
 ---
 
@@ -117,42 +182,32 @@ All timing logic is:
 
 ### Chosen SDK: **Timber**
 
-**Why Timber?**
-- Lightweight and local
+**Why Timber was chosen:**
+- Lightweight and easy to integrate
 - No backend or configuration required
-- Ideal for debugging and event logging
-- Fits assignment scope perfectly
+- Ideal for local logging and debugging
+- Fits the assignment scope better than Firebase or Sentry
 
-### Events Logged
+### Logged Events
 - OTP generated
 - OTP validation success
 - OTP validation failure
 - Logout
 
----
-
-## Jetpack Compose Concepts Used
-
-- `@Composable`
-- `remember`
-- `rememberSaveable`
-- `LaunchedEffect`
-- State hoisting
-- Recomposition handling
-- Material 3 theming
+These logs help trace authentication flow and debugging.
 
 ---
 
 ## Edge Cases Handled
 
 - Invalid email input
-- Expired OTP
+- OTP expired
 - Incorrect OTP
 - Maximum OTP attempts exceeded
-- Resend OTP with countdown
+- Resend OTP resets state correctly
 - OTP invalidation on resend
 - Screen rotation does not break state
-- Timer stops correctly on logout
+- Session timer stops correctly on logout
 
 ---
 
@@ -188,10 +243,12 @@ com.example.otpapp
 
 GPT was used for:
 - UI refinement suggestions
-- Code review and refactoring guidance
-- Validating architecture decisions
+- Code review and debugging assistance
+- Verifying architectural decisions
 
-All logic, state handling, and edge cases were fully understood and implemented manually.
+However, all core logic, OTP rules, state handling, architecture decisions, and edge case handling were fully understood and implemented manually.
+
+No full project or template was copied.
 
 ---
 
@@ -200,15 +257,18 @@ All logic, state handling, and edge cases were fully understood and implemented 
 1. Clone the repository
 2. Open in **Android Studio**
 3. Sync Gradle
-4. Run on emulator or device (API 26+)
+4. Run on emulator or physical device (API 26+)
 
-No additional setup required.
+No additional setup or configuration is required.
 
 ---
 
-## Notes
+## Compliance With Assignment Restrictions
 
 - No global mutable state
+- No UI logic inside ViewModel
 - No blocking calls on main thread
-- No backend or network dependency
-- App builds and runs without extra steps
+- No copied full projects or templates
+- Fully local implementation
+
+---
